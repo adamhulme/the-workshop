@@ -85,6 +85,7 @@ fi
 cmd_count=0
 agent_count=0
 hook_count=0
+template_count=0
 codex_skill_count=0
 codex_agent_count=0
 core_count=0
@@ -107,6 +108,7 @@ install_dir() {
       commands) cmd_count=$((cmd_count + 1)) ;;
       agents)  agent_count=$((agent_count + 1)) ;;
       hooks)   hook_count=$((hook_count + 1)) ;;
+      templates) template_count=$((template_count + 1)) ;;
     esac
   done
 }
@@ -122,12 +124,14 @@ install_tree_files() {
     local rel="${f#$source_dir/}"
     mkdir -p "$target_dir/$(dirname "$rel")"
     cp "$f" "$target_dir/$rel"
+    [[ "$rel" == *.sh ]] && chmod +x "$target_dir/$rel"
     echo "  installed $label: $rel"
     MANIFEST_LINES+=("$manifest_prefix/$rel")
     case "$label" in
       codex/skills) codex_skill_count=$((codex_skill_count + 1)) ;;
       codex/agents) codex_agent_count=$((codex_agent_count + 1)) ;;
       core) core_count=$((core_count + 1)) ;;
+      templates) template_count=$((template_count + 1)) ;;
     esac
   done < <(find "$source_dir" -type f | LC_ALL=C sort)
 }
@@ -158,17 +162,18 @@ fi
 install_claude() {
   TARGET_BASE="$CLAUDE_TARGET_BASE"
   MANIFEST_LINES=()
-  cmd_count=0; agent_count=0; hook_count=0
+  cmd_count=0; agent_count=0; hook_count=0; template_count=0
   install_dir commands
   install_dir agents
   install_dir hooks sh
-  if [[ "$cmd_count" -eq 0 && "$agent_count" -eq 0 && "$hook_count" -eq 0 ]]; then
-    echo "No Claude commands, agents, or hooks found in $SOURCE_BASE — nothing installed." >&2
+  install_dir templates sh
+  if [[ "$cmd_count" -eq 0 && "$agent_count" -eq 0 && "$hook_count" -eq 0 && "$template_count" -eq 0 ]]; then
+    echo "No Claude commands, agents, hooks, or templates found in $SOURCE_BASE — nothing installed." >&2
     exit 1
   fi
   write_manifest "$TARGET_BASE" "claude"
   echo ""
-  echo "Installed $cmd_count Claude command(s), $agent_count agent(s), and $hook_count hook(s) ($SCOPE scope, version $WORKSHOP_VERSION)."
+  echo "Installed $cmd_count Claude command(s), $agent_count agent(s), $hook_count hook(s), and $template_count template(s) ($SCOPE scope, version $WORKSHOP_VERSION)."
   if [[ "$hook_count" -gt 0 ]]; then
     echo ""
     echo "Hooks installed but not yet active. To enable, add hook config to settings.json."
@@ -211,10 +216,11 @@ install_codex_plugin() {
 install_codex() {
   TARGET_BASE="$CODEX_TARGET_BASE"
   MANIFEST_LINES=()
-  codex_skill_count=0; codex_agent_count=0; core_count=0
+  codex_skill_count=0; codex_agent_count=0; core_count=0; template_count=0
   install_tree_files "$SOURCE_BASE/codex/skills" "$TARGET_BASE/skills" "skills" "codex/skills"
   install_tree_files "$SOURCE_BASE/codex/agents" "$TARGET_BASE/agents" "agents" "codex/agents"
   install_tree_files "$SOURCE_BASE/core" "$TARGET_BASE/core" "core" "core"
+  install_tree_files "$SOURCE_BASE/templates" "$TARGET_BASE/templates" "templates" "templates"
   if [[ -f "$SOURCE_BASE/WORKSHOP.md" ]]; then
     mkdir -p "$TARGET_BASE"
     cp "$SOURCE_BASE/WORKSHOP.md" "$TARGET_BASE/WORKSHOP.md"
@@ -228,7 +234,7 @@ install_codex() {
   fi
   write_manifest "$TARGET_BASE" "codex"
   echo ""
-  echo "Installed $codex_skill_count Codex skill(s), $codex_agent_count agent role(s), and $core_count shared file(s) ($SCOPE scope, version $WORKSHOP_VERSION)."
+  echo "Installed $codex_skill_count Codex skill(s), $codex_agent_count agent role(s), $core_count shared file(s), and $template_count template(s) ($SCOPE scope, version $WORKSHOP_VERSION)."
   echo "Codex adapter files installed under ${TARGET_BASE}/. Point Codex sessions at WORKSHOP.md and the skills/agents directories as needed."
 }
 

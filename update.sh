@@ -28,8 +28,8 @@ Usage:
 
   --user      Update user-scoped install(s)
   --project   Update project-scoped install(s)
-  --claude    Update Claude Code adapter
-  --codex     Update Codex adapter
+  --claude    Update Claude Code adapte
+  --codex     Update Codex adapte
   --both      Update both adapters
   --with-codex-plugin
               Also install or refresh OpenAI's Codex plugin for Claude Code
@@ -121,8 +121,8 @@ install_args_for() {
 
 allowed_re_for() {
   case "$1" in
-    claude) printf '%s\n' '^(commands|agents)/[A-Za-z0-9._-]+\.md$|^hooks/[A-Za-z0-9._-]+\.sh$' ;;
-    codex) printf '%s\n' '^(skills|agents|core)(/[A-Za-z0-9._-]+)+\.md$|^WORKSHOP\.md$' ;;
+    claude) printf '%s\n' '^(commands|agents)/[A-Za-z0-9._-]+\.md$|^hooks/[A-Za-z0-9._-]+\.sh$|^templates/[A-Za-z0-9._-]+\.(sh|md)$' ;;
+    codex) printf '%s\n' '^(skills|agents|core)(/[A-Za-z0-9._-]+)+\.md$|^templates/[A-Za-z0-9._-]+\.(sh|md)$|^WORKSHOP\.md$' ;;
     *) echo "Unknown runtime: $1" >&2; exit 1 ;;
   esac
 }
