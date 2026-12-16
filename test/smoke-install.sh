@@ -2,7 +2,7 @@
 # Manual smoke test for install.sh/update.sh multi-runtime paths.
 # Run from anywhere: bash test/smoke-install.sh
 #
-# Covers what CI doesn't: install.sh --both against a scratch project dir
+# Covers what CI doesn't: install.sh --both against a scratch project di
 # (idempotent re-run, both manifests present, expected trees installed) and
 # update.sh's prune allowlist / traversal guard as pure-function checks
 # (update.sh itself always clones from origin, so it isn't exercised
@@ -28,9 +28,36 @@ trap 'rm -rf "$SCRATCH"' EXIT
 [[ -f "$SCRATCH/.claude/.workshop-manifest" ]] && pass "claude manifest written" || fail "claude manifest missing"
 [[ -f "$SCRATCH/.codex/the-workshop/.workshop-manifest" ]] && pass "codex manifest written" || fail "codex manifest missing"
 [[ -f "$SCRATCH/.claude/commands/plan.md" ]] && pass "claude commands installed" || fail "claude commands/plan.md missing"
+[[ -f "$SCRATCH/.claude/commands/compound-engineering.md" ]] && pass "claude compound-engineering command installed" || fail "claude commands/compound-engineering.md missing"
+[[ -x "$SCRATCH/.claude/templates/verify-workshop.sh" ]] && pass "claude verify-workshop template installed and executable" || fail "claude templates/verify-workshop.sh missing or not executable"
 [[ -f "$SCRATCH/.codex/the-workshop/skills/plan.md" ]] && pass "codex skills installed" || fail "codex skills/plan.md missing"
+[[ -f "$SCRATCH/.codex/the-workshop/skills/compound-engineering.md" ]] && pass "codex compound-engineering skill installed" || fail "codex skills/compound-engineering.md missing"
 [[ -f "$SCRATCH/.codex/the-workshop/core/workflows/plan.md" ]] && pass "core tree installed under codex target" || fail "core/workflows/plan.md missing"
+[[ -f "$SCRATCH/.codex/the-workshop/core/workflows/compound-engineering.md" ]] && pass "core compound-engineering workflow installed" || fail "core/workflows/compound-engineering.md missing"
+[[ -x "$SCRATCH/.codex/the-workshop/templates/verify-workshop.sh" ]] && pass "codex verify-workshop template installed and executable" || fail "codex templates/verify-workshop.sh missing or not executable"
 [[ -f "$SCRATCH/.codex/the-workshop/WORKSHOP.md" ]] && pass "WORKSHOP.md installed" || fail "WORKSHOP.md missing"
+
+for pruned in auto-fleet consult design-capture end-day start-day team-init; do
+  if [[ -e "$SCRATCH/.claude/commands/${pruned}.md" ]]; then
+    fail "pruned claude command still installed: ${pruned}.md"
+  else
+    pass "pruned claude command absent: ${pruned}.md"
+  fi
+done
+for pruned in auto-fleet consult design-capture; do
+  if [[ -e "$SCRATCH/.codex/the-workshop/skills/${pruned}.md" ]]; then
+    fail "pruned codex skill still installed: ${pruned}.md"
+  else
+    pass "pruned codex skill absent: ${pruned}.md"
+  fi
+done
+for pruned in auto-fleet consult design-capture personal-daily; do
+  if [[ -e "$SCRATCH/.codex/the-workshop/core/workflows/${pruned}.md" ]]; then
+    fail "pruned core workflow still installed: ${pruned}.md"
+  else
+    pass "pruned core workflow absent: ${pruned}.md"
+  fi
+done
 
 claude_manifest_lines=$(wc -l < "$SCRATCH/.claude/.workshop-manifest")
 codex_manifest_lines=$(wc -l < "$SCRATCH/.codex/the-workshop/.workshop-manifest")
@@ -183,13 +210,17 @@ check_allowed() {
 }
 
 check_allowed codex "core/rubrics/pr-reviewer.md" allow
-check_allowed codex "skills/design-capture.md" allow
+check_allowed codex "skills/compound-engineering.md" allow
+check_allowed codex "templates/verify-workshop.sh" allow
 check_allowed codex "WORKSHOP.md" allow
 check_allowed codex "core/../../../etc/cron.d/evil.md" block
 check_allowed codex "agents/../../../root/.ssh/authorized_keys.md" block
+check_allowed codex "templates/../../../etc/passwd.sh" block
 check_allowed claude "commands/plan.md" allow
 check_allowed claude "hooks/diet-read.sh" allow
+check_allowed claude "templates/verify-workshop.sh" allow
 check_allowed claude "commands/../../../etc/passwd" block
+check_allowed claude "templates/../../../etc/passwd.sh" block
 
 # --- resolves_within: symlinked intermediate directory can't escape target_base ---
 SYMLINK_TEST="$(mktemp -d)"
@@ -209,6 +240,90 @@ elif resolves_within "$SYMLINK_TEST/target/core/evil.md" "$SYMLINK_TEST/target";
   fail "resolves_within: symlinked directory escaped target_base undetected"
 else
   pass "resolves_within: symlinked directory correctly blocked from escaping target_base"
+fi
+
+# --- templates/verify-workshop.sh smoke test ---
+VERIFY_REPO="$(mktemp -d)"
+trap 'rm -rf "$SCRATCH" "$SYMLINK_TEST" "$VERIFY_REPO"' EXIT
+(
+  cd "$VERIFY_REPO"
+  git init -q
+  git config user.email "test@example.com"
+  git config user.name "Test User"
+  bash "$REPO_ROOT/install.sh" --project --both >/dev/null
+  mkdir -p scripts docs/plans docs/solutions todos
+  cp "$VERIFY_REPO/.codex/the-workshop/templates/verify-workshop.sh" scripts/verify-workshop.sh
+  chmod +x scripts/verify-workshop.sh
+  cat <<'EOF' > .codex/project-rules.md
+# Project rules
+EOF
+  cat <<'EOF' > CLAUDE.md
+Read `.codex/the-workshop/WORKSHOP.md` and `.codex/project-rules.md`.
+EOF
+  cat <<'EOF' > AGENTS.md
+Read `.codex/the-workshop/WORKSHOP.md` and `.codex/project-rules.md`.
+EOF
+  cat <<'EOF' > docs/plans/sample.md
+---
+status: approved
+---
+See [solution](../solutions/sample.md).
+EOF
+  cat <<'EOF' > docs/solutions/sample.md
+---
+status: outcome
+---
+Recorded outcome.
+EOF
+  cat <<'EOF' > todos/TODOS.md
+# Active TODO intake
+
+- [ ] Route pending item
+EOF
+  git add .
+  git commit -q -m "Initial workshop layout"
+  # Untracked binary file (NUL bytes + trailing space) must be skipped cleanly
+  printf '\x00\x89PNG \n' > untracked.bin
+  printf '\x00binary trailing \n' > untracked-binary.md
+)
+if ( cd "$VERIFY_REPO" && bash scripts/verify-workshop.sh >/dev/null 2>&1 ); then
+  pass "verify-workshop.sh passes on valid project layout (and skips binary files)"
+else
+  fail "verify-workshop.sh failed on valid project layout"
+fi
+
+# Invalid solution status must fail
+printf '%s\n' '---' 'status: shipped' '---' > "$VERIFY_REPO/docs/solutions/bad.md"
+if ( cd "$VERIFY_REPO" && bash scripts/verify-workshop.sh >/dev/null 2>&1 ); then
+  fail "verify-workshop.sh accepted retired solution status 'shipped'"
+else
+  pass "verify-workshop.sh rejects retired solution status 'shipped'"
+fi
+rm -f "$VERIFY_REPO/docs/solutions/bad.md"
+
+# Resolved checkbox in todos/TODOS.md must fail
+printf '%s\n' '# Active TODO intake' '' '- [x] Already done' > "$VERIFY_REPO/todos/TODOS.md"
+if ( cd "$VERIFY_REPO" && bash scripts/verify-workshop.sh >/dev/null 2>&1 ); then
+  fail "verify-workshop.sh accepted resolved checkbox in todos/TODOS.md"
+else
+  pass "verify-workshop.sh rejects resolved checkbox in todos/TODOS.md"
+fi
+
+# >= 200 lines in todos/TODOS.md must fail
+{ echo '# Active TODO intake'; for i in $(seq 1 200); do echo "- [ ] Item $i"; done; } > "$VERIFY_REPO/todos/TODOS.md"
+if ( cd "$VERIFY_REPO" && bash scripts/verify-workshop.sh >/dev/null 2>&1 ); then
+  fail "verify-workshop.sh accepted todos/TODOS.md >= 200 lines"
+else
+  pass "verify-workshop.sh rejects todos/TODOS.md >= 200 lines"
+fi
+printf '%s\n' '# Active TODO intake' '' '- [ ] Route pending item' > "$VERIFY_REPO/todos/TODOS.md"
+
+# Broken relative link must fail
+printf '%s\n' '---' 'status: approved' '---' 'Broken [link](../solutions/missing.md).' > "$VERIFY_REPO/docs/plans/sample.md"
+if ( cd "$VERIFY_REPO" && bash scripts/verify-workshop.sh >/dev/null 2>&1 ); then
+  fail "verify-workshop.sh accepted broken relative markdown link"
+else
+  pass "verify-workshop.sh rejects broken relative markdown link"
 fi
 
 echo ""
